@@ -1,5 +1,5 @@
 /* Increase VERSION on every public release. The service worker updates atomically. */
-const VERSION='18.0.0';
+const VERSION='18.1.0';
 const CACHE='vector-lab-public-'+VERSION;
 const FILES=['./','./index.html','./engine.js','./studio.js','./app.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(url=>new Request(url,{cache:'reload'})))))});

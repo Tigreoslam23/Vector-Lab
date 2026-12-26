@@ -3,12 +3,12 @@
  const main=$('studioMain'), board=document.querySelector('.board'), modePicker=$('modePicker'), displayMenu=$('displayMenu');
  const history=[],future=[];let pending=null,previousSums=new Set(),lastDone=false,goalToken=q;
  const clone=x=>JSON.parse(JSON.stringify(x));
- function snapshot(){return {positions:clone(positions),work:clone(work),extraReps:clone(extraReps),answer:clone(answer),answerOrigin:clone(answerOrigin),reps,opposite,greenReverse,help,freeMode,toolMode,selected,sel1,extraSelected,sumSelection,first,preview:clone(preview),uid,manual:[...labelManual.entries()].map(([k,v])=>[k,[...v]])}}
- function signature(s){return JSON.stringify([s.positions,s.work,s.extraReps,s.answer,s.answerOrigin,s.reps,s.opposite,s.greenReverse,s.help,s.manual])}
+ function snapshot(){return {positions:clone(positions),work:clone(work),extraReps:clone(extraReps),answer:clone(answer),answerOrigin:clone(answerOrigin),reps,opposite,greenReverse,help,freeMode,toolMode,selected,sel1,extraSelected,sumSelection,first,preview:clone(preview),uid,hiddenVectors:[...hiddenVectors],deletedReps:[...deletedReps],deletedSums:[...deletedSums],manual:[...labelManual.entries()].map(([k,v])=>[k,[...v]])}}
+ function signature(s){return JSON.stringify([s.positions,s.work,s.extraReps,s.answer,s.answerOrigin,s.reps,s.opposite,s.greenReverse,s.help,s.hiddenVectors,s.deletedReps,s.deletedSums,s.manual])}
  function begin(){if(!done&&!pending)pending=snapshot()}
  function finish(){if(!pending)return;let old=pending;pending=null;if(!done&&signature(old)!==signature(snapshot())){history.push(old);future.length=0;if(history.length>60)history.shift()}updateUndo()}
  function updateUndo(){$('undoStep').disabled=done||!history.length;$('redoStep').disabled=done||!future.length}
- function restore(s){positions=s.positions;work=s.work;extraReps=s.extraReps;answer=s.answer;answerOrigin=s.answerOrigin;reps=s.reps;opposite=s.opposite;greenReverse=s.greenReverse;freeMode=s.freeMode;toolMode=s.toolMode;selected=s.selected;sel1=s.sel1;extraSelected=s.extraSelected;sumSelection=s.sumSelection;first=s.first;preview=s.preview;uid=s.uid;labelManual=new Map(s.manual);labelPrevious.clear();drag=null;labelDrag=null;answerDrag=null;anchor=null;help=s.help;$('feedback').textContent='Dernière manipulation annulée.';render()}
+ function restore(s){positions=s.positions;work=s.work;extraReps=s.extraReps;answer=s.answer;answerOrigin=s.answerOrigin;reps=s.reps;opposite=s.opposite;greenReverse=s.greenReverse;freeMode=s.freeMode;toolMode=s.toolMode;selected=s.selected;sel1=s.sel1;extraSelected=s.extraSelected;sumSelection=s.sumSelection;first=s.first;preview=s.preview;uid=s.uid;hiddenVectors=new Set(s.hiddenVectors);deletedReps=new Set(s.deletedReps);deletedSums=new Set(s.deletedSums);labelManual=new Map(s.manual);labelPrevious.clear();drag=null;labelDrag=null;answerDrag=null;anchor=null;help=s.help;$('feedback').textContent='Dernière manipulation annulée.';render()}
  $('undoStep').onclick=()=>{if(!done&&history.length){future.push(snapshot());restore(history.pop())}updateUndo()};$('redoStep').onclick=()=>{if(!done&&future.length){history.push(snapshot());restore(future.pop());$('feedback').textContent='Manipulation rétablie.'}updateUndo()};
  const ids=new Set(['undo','reps','opposite','copyPoint','oppPoint','deletePoint','scaleCopy','scaleOpp','makeMultiple','makeFraction','copySum','deleteSumCopy','resetLabels','contextCopy','contextOpp','contextDelete']);
  document.addEventListener('click',e=>{let b=e.target.closest('button');if(b&&ids.has(b.id)&&!b.disabled){begin();setTimeout(finish,0)}},true);
@@ -145,14 +145,57 @@
  window.addEventListener('pointerup',e=>{if(e.pointerType==='touch'&&!svg.contains(e.target)){touches.delete(e.pointerId);if(!touches.size){pinching=false;pinch=null}}});
 
  // One contextual palette for the four series, including automatic resultants.
+ function activeVector(){
+   if(sumSelection&&sumCache.has(sumSelection))return sumSelection;
+   if(isPointSeries())return selected===-2&&answer?'green':work[selected]?'work:'+work[selected].id:null;
+   if(extraSelected!==null&&extraReps.some(w=>w.id===extraSelected))return 'extra:'+extraSelected;
+   if(answer&&(sel1==='green'||freeMode==='place'))return 'green';
+   if(reps&&sel1?.startsWith('rep:')&&!deletedReps.has(+sel1.slice(4)))return sel1;
+   return null;
+ }
+ function selectConstruction(key){
+   sumSelection=null;extraSelected=null;sel1=null;first=null;preview=null;selected=-1;
+   freeMode='move';toolMode='draw';
+   if(key==='green'){if(isPointSeries())selected=-2;else sel1='green'}
+   else if(key.startsWith('sum:'))sumSelection=key;
+   else if(key.startsWith('work:'))selected=work.findIndex(w=>'work:'+w.id===key);
+   else if(key.startsWith('extra:')){extraSelected=+key.slice(6);sel1=key;reps=true}
+   else if(key.startsWith('rep:')){sel1=key;reps=true}
+ }
+ function removeConstruction(key){
+   if(done||!key)return;
+   hiddenVectors.delete(key);labelManual.delete(key);labelPrevious.delete(key);
+   if(key==='green'){answer=null;answerOrigin=null;preview=null;greenReverse=false}
+   else if(key.startsWith('sum:'))deletedSums.add(key);
+   else if(key.startsWith('rep:'))deletedReps.add(+key.slice(4));
+   else if(key.startsWith('extra:'))extraReps=extraReps.filter(w=>'extra:'+w.id!==key);
+   else if(key.startsWith('work:'))work=work.filter(w=>'work:'+w.id!==key);
+   selectConstruction('');render();
+ }
+ function constructionItems(){
+   let items=[];
+   if(isPointSeries())items=work.map(w=>({key:'work:'+w.id,html:termsHTML(termsOf(w)),kind:w.mobile?'Représentant':'Vecteur',color:w.color}));
+   else{
+     if(reps&&!isScaleSeries())q.vs.forEach((v,i)=>{if(!deletedReps.has(i))items.push({key:'rep:'+i,html:termsHTML(termsOf({label:names[i],neg:opposite&&q.signs[i]<0})),kind:'Représentant',color:colors[i]})});
+     items.push(...extraReps.map(w=>({key:'extra:'+w.id,html:termsHTML(termsOf(w)),kind:'Représentant',color:w.color})));
+   }
+   for(let [key,t] of sumCache)items.push({key,html:termsHTML(t.terms),kind:'Somme',color:sumColor});
+   if(answer)items.push({key:'green',html:isEquality()?vh('x'):geometryTask()?'M':vh(isPointSeries()&&greenReverse?'MA':'AM'),kind:'Réponse',color:'#008b58'});
+   return items;
+ }
  function syncExpandedVectors(){
-   let list=$('expandedVectors'),items=isPointSeries()?work.map((w,i)=>({key:'w'+i,html:termsHTML(termsOf(w)),active:selected===i})):extraReps.map(w=>({key:'e'+w.id,html:termsHTML(termsOf(w)),active:extraSelected===w.id}));
-   if(answer)items.push({key:'answer',html:isEquality()?vh('x'):geometryTask()?'M':vh(isPointSeries()&&greenReverse?'MA':'AM'),active:isPointSeries()?selected===-2:sel1==='green'||freeMode==='place'});
-   list.hidden=!main.classList.contains('expanded')||!items.length;
-   list.innerHTML=items.map(o=>'<div class="vector-row'+(o.active?' active':'')+'"><button data-select-vector="'+o.key+'" aria-label="Sélectionner le vecteur">'+o.html+'</button><button data-remove-vector="'+o.key+'" aria-label="Supprimer cette construction" '+(done?'disabled':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M9 6V3h6v3M7 6l1 14h8l1-14M10 10v7m4-7v7"/></svg></button></div>').join('');
-   function select(key){sumSelection=null;if(key==='answer'){if(isPointSeries())selected=-2;else{freeMode='move';sel1='green';extraSelected=null}}else if(key[0]==='w'){selected=+key.slice(1);first=null;toolMode='draw'}else{extraSelected=+key.slice(1);sel1='extra:'+extraSelected;freeMode='move'}}
-   list.querySelectorAll('[data-select-vector]').forEach(b=>b.onclick=()=>{select(b.dataset.selectVector);render()});
-   list.querySelectorAll('[data-remove-vector]').forEach(b=>b.onclick=()=>{if(done)return;begin();let k=b.dataset.removeVector;select(k);if(k==='answer'&&!isPointSeries()){answer=null;render()}else $('contextDelete').onclick();finish()});
+   let items=constructionItems(),active=activeVector(),expanded=main.classList.contains('expanded');
+   const eye='<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
+   const trash='<path d="M4 6h16M9 6V3h6v3M7 6l1 14h8l1-14M10 10v7m4-7v7"/>';
+   const icon=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+path+'</svg>';
+   for(let id of ['normalVectors','expandedVectors']){
+     let list=$(id),scroll=list.scrollTop,show=items.length>0&&(id==='expandedVectors'?expanded:!expanded);list.hidden=!show;
+     list.innerHTML=items.map(o=>{let hidden=hiddenVectors.has(o.key)&&!(done&&o.key==='green');return '<div class="vector-row'+(o.key===active?' active':'')+(hidden?' vector-hidden':'')+'"><button data-select-vector="'+o.key+'" aria-label="Sélectionner : '+o.kind+'" title="'+o.kind+'"><i style="background:'+o.color+'"></i><span>'+o.html+'</span><small>'+o.kind+'</small></button><button data-toggle-vector="'+o.key+'" aria-label="'+(hidden?'Afficher':'Masquer')+' '+o.kind.toLowerCase()+'" title="'+(hidden?'Afficher':'Masquer')+'" '+(done&&o.key==='green'?'disabled':'')+'>'+icon(eye+(hidden?'<path d="M3 3 21 21" stroke-width="2.5"/>':''))+'</button><button data-remove-vector="'+o.key+'" aria-label="Supprimer '+o.kind.toLowerCase()+'" title="Supprimer" '+(done?'disabled':'')+'>'+icon(trash)+'</button></div>'}).join('');
+     list.scrollTop=scroll;
+     list.querySelectorAll('[data-select-vector]').forEach(b=>b.onclick=()=>{let key=b.dataset.selectVector;if(hiddenVectors.has(key)){begin();hiddenVectors.delete(key);selectConstruction(key);render();finish()}else{selectConstruction(key);render()}});
+     list.querySelectorAll('[data-toggle-vector]').forEach(b=>b.onclick=()=>{let key=b.dataset.toggleVector;begin();if(hiddenVectors.has(key))hiddenVectors.delete(key);else{hiddenVectors.add(key);if(activeVector()===key)selectConstruction('')}render();finish()});
+     list.querySelectorAll('[data-remove-vector]').forEach(b=>b.onclick=()=>{if(done)return;begin();removeConstruction(b.dataset.removeVector);finish()});
+   }
  }
  function selectedObject(){
    const t=sumCache.get(sumSelection);
@@ -169,7 +212,7 @@
    let w=selectedObject(),green=!!answer&&(isPointSeries()?selected===-2:sel1==='green'||freeMode==='place'&&extraSelected===null),freeBasic=seriesMode===0,valid=!!w&&Math.abs(w.v[0])<=N&&Math.abs(w.v[1])<=M;
    $('contextCopy').disabled=done||(!freeBasic&&!valid)||(!!w&&!valid);
    $('contextOpp').disabled=done||(!valid&&(!green||geometryTask()||isEquality()||!isPointSeries())&&!(freeBasic&&q.signs.includes(-1)));
-   $('contextDelete').disabled=done||!(isPointSeries()?(selected>=0||green):extraSelected!==null||green);
+   $('contextDelete').disabled=done||!activeVector();
    $('contextCopy').setAttribute('aria-pressed',String(freeBasic&&reps&&!w));
    $('contextOpp').setAttribute('aria-pressed',String(freeBasic&&opposite&&!w));
    let r=$('selectionReadout');r.hidden=!w&&!green;r.innerHTML=w?'Sélection : '+termsHTML(termsOf(w)):green?'Réponse : '+(isEquality()?vh('x'):geometryTask()?'M':vh(greenReverse?'MA':'AM')):'';
@@ -189,6 +232,7 @@
    if(w?.sum){copySum();return}
    if(isScaleSeries()){scaleCreate(1,1,true);return}
    if(isPointSeries()){if(w)addCopy(false);return}
+   if(!w&&deletedReps.size){deletedReps.clear();reps=true;help=false;freeMode='move';render();return}
    if(!w||!reps){$('reps').onclick();return}
    createBasicCopy(w,false)
  };
@@ -200,7 +244,7 @@
    if(w){createBasicCopy(w,true);return}
    if(seriesMode===0&&q.signs.includes(-1))$('opposite').onclick()
  };
- $('contextDelete').onclick=()=>{if(done)return;if(isPointSeries())$('deletePoint').onclick();else if(answer&&(sel1==='green'||freeMode==='place'&&extraSelected===null)){answer=null;sel1=null;render()}else if(extraSelected!==null)$('deleteSumCopy').onclick()};
+ $('contextDelete').onclick=()=>removeConstruction(activeVector());
  // Fit the white frame exactly to the SVG's aspect ratio in the available stage.
  function boardDimensions(w,h){let bw=Math.min(w,h*760/520);return [Math.max(0,bw),Math.max(0,bw*520/760)]}
  function fitBoard(){
@@ -220,8 +264,9 @@
  $('fracTab').onclick=()=>{if(main.classList.contains('expanded'))expand(false);scaleTool=scaleTool==='frac'?null:'frac';syncScale()};
  $('multK').oninput=()=>{$('multValue').textContent=$('multK').value};
  for(let id of ['makeMultiple','makeFraction']){let action=$(id).onclick;$(id).onclick=()=>{let before=uid;action();if(uid!==before){scaleTool=null;syncScale()}}}
+ try{let saved=localStorage.getItem('vector-lab-label-mode');if(['selected','smart','all'].includes(saved))labelMode=saved}catch{}
  const labelNames={smart:'Intelligent',all:'Toutes',selected:'Masquées'};
- function labelIcon(){let mode=labelMode;$('labelCycle').innerHTML='<svg viewBox="0 0 42 42" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 32 28 9m-8 0h8v8"/>'+(mode==='selected'?'<path d="m23 24 12 12m0-12L23 36"/>':'<rect x="20" y="23" width="17" height="14" rx="3" '+(mode==='smart'?'stroke-dasharray="3 2"':'')+'/><text x="28" y="34" fill="currentColor" stroke="none" font-size="12" text-anchor="middle" font-style="italic">u</text>')+'</svg><span>'+labelNames[mode]+'</span>';$('labelCycle').setAttribute('aria-label','Étiquettes : '+labelNames[mode]);$('labelCycle').title='Étiquettes : '+labelNames[mode]+' (cliquer pour changer)'}
+ function labelIcon(){let mode=labelMode;try{localStorage.setItem('vector-lab-label-mode',mode)}catch{}document.querySelectorAll('[data-label-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.labelMode===mode)));$('labelCycle').innerHTML='<svg viewBox="0 0 42 42" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 32 28 9m-8 0h8v8"/>'+(mode==='selected'?'<path d="m23 24 12 12m0-12L23 36"/>':'<rect x="20" y="23" width="17" height="14" rx="3" '+(mode==='smart'?'stroke-dasharray="3 2"':'')+'/><text x="28" y="34" fill="currentColor" stroke="none" font-size="12" text-anchor="middle" font-style="italic">u</text>')+'</svg><span>'+labelNames[mode]+'</span>';$('labelCycle').setAttribute('aria-label','Étiquettes : '+labelNames[mode]);$('labelCycle').title='Étiquettes : '+labelNames[mode]+' (cliquer pour changer)'}
  $('labelCycle').onclick=()=>{let modes=['smart','all','selected'];labelMode=modes[(modes.indexOf(labelMode)+1)%3];document.querySelectorAll('[data-label-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.labelMode===labelMode)));labelIcon();render()};
  document.querySelectorAll('[data-label-mode]').forEach(x=>x.addEventListener('click',labelIcon));
  // Explanatory tooltip with long press on touch; suppress the resulting click.

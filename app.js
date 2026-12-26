@@ -1,5 +1,5 @@
 /* Vector Lab public app — no login, no analytics, no server-side user data. */
-const APP_VERSION='18.0.0';
+const APP_VERSION='18.1.0';
 const STATS_KEY='vector-lab-v18-stats';
 function readStats(){try{const data=JSON.parse(localStorage.getItem(STATS_KEY)||'[]');return Array.from({length:5},(_,i)=>({solved:Math.max(0,Number(data[i]?.solved)||0),perfect:Math.max(0,Number(data[i]?.perfect)||0)}))}catch{return Array.from({length:5},()=>({solved:0,perfect:0}))}}
 function refreshStats(){const data=readStats();document.querySelectorAll('[data-stat]').forEach(node=>{const i=+node.dataset.stat,d=i===5?data.reduce((a,b)=>({solved:a.solved+b.solved,perfect:a.perfect+b.perfect}),{solved:0,perfect:0}):data[i];node.hidden=!d.solved;node.textContent=d.perfect+' / '+d.solved+' du premier coup'})}
@@ -33,11 +33,11 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(updateRequested){updateRequested=false;location.reload()}});
  navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
   registration=reg;
-  if(reg.waiting)showReady();else status(navigator.onLine?'Version actuelle · V18.0':'Hors connexion');
+  if(reg.waiting)showReady();else status(navigator.onLine?'Version actuelle · V18.1':'Hors connexion');
   const monitor=worker=>worker?.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)showReady();if(worker.state==='activated'&&!registration.waiting)status('Disponible hors connexion')});
   monitor(reg.installing);reg.addEventListener('updatefound',()=>monitor(reg.installing));
  }).catch(()=>status('Mode en ligne · installation indisponible'));
-}else status('Version locale · V18.0');
+}else status('Version locale · V18.1');
 window.addEventListener('offline',()=>status('Hors connexion'));
 window.addEventListener('online',()=>{status('Connexion rétablie');registration?.update().catch(()=>{})});
 $('updateApp').onclick=async()=>{
@@ -55,7 +55,7 @@ $('updateApp').onclick=async()=>{
   const response=await fetch('./version.json',{cache:'no-store'});if(!response.ok)throw Error('version');const remote=await response.json();
   if(remote.version!==APP_VERSION){
     if(registration){status('Nouvelle version repérée. Réessaie dans un instant.');await registration.update()}else{status('Nouvelle version disponible. Recharge la page.')}
-  }else status('Application à jour · V18.0');
+  }else status('Application à jour · V18.1');
  }catch{status('Impossible de vérifier. Réessaie plus tard.')}
  finally{checking=false;$('updateApp').disabled=false}
 };
